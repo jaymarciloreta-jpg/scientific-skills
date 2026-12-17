@@ -8,11 +8,11 @@ description: >-
   surgical teaching clips, endoscopy rough cuts, and Premiere handoff. Preserve
   uncertain footage; no automatic clinical-importance classification.
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
   author: Jaymarc Iloreta
 ---
 
-# Surgical Video Toolkit · 2.0
+# Surgical Video Toolkit · 2.1
 
 Turn long surgical recordings into an auditable, surgeon-reviewed edit. Keep all
 footage by default. Bright corners, darkness, and low motion are **candidate
@@ -71,7 +71,7 @@ Omit `--protect` when there are no protected intervals. Profiles change which
 intervals are proposed; **none authorize automatic removal**. Review outputs:
 
 - `review.html`: local interactive Keep/Remove controls with adjustable bounds.
-- `previews/`: thumbnails and short silent previews near candidate midpoints.
+- `previews/`: thumbnails and silent previews covering each proposal with up to two seconds of context on each side.
 - `session.json`: manifest, candidate intervals, protected spans, source metadata,
   and a session ID binding the decisions to this review.
 - `scores.csv`: per-second heuristic measurements.
@@ -84,12 +84,15 @@ Do not bind the review server to all network interfaces.
 
 ### 3. Review and apply decisions
 
-Each proposal defaults to **Keep**. Choose Remove only after checking the content;
-narrow its start/end when needed. Previews cover at most eight seconds and are
-not a substitute for inspecting a long proposed interval in the source player.
-Protected moments stay kept even when an overlapping proposal is removed.
+Unreviewed intervals stay kept. Use **Next unreviewed** to move through the
+queue. Check the silent preview and consult the original when audio or fine
+detail matters. Select Keep or Remove. Narrow a removal by pausing at each
+boundary and using the playhead buttons, or enter source seconds. Protected
+moments always stay kept. Full previews take more time and disk space for long
+proposals. The audit lists actual removed intervals after frame rounding and
+protection.
 Browser draft decisions persist locally when localStorage is available; download
-is the durable handoff. Click **Download decisions**, then **Save decisions.json**,
+is the durable handoff. Click **Prepare decisions**, then **Save decisions.json**,
 or copy the displayed JSON if browser downloads are unavailable.
 
 ```bash

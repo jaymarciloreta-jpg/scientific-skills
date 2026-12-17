@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.0 — 2026-12-17
+
+- Review a whole proposed cut with up to two seconds of context on either side.
+  Set boundaries at the playhead, change playback speed and jump to pending cuts.
+- Changing a decision clears the previous download link and JSON. Save again
+  after editing. Previously downloaded files remain on disk.
+- Finalization checks session integrity and records actual removed spans after
+  protected footage is excluded. Idle detection resets at file boundaries.
+- Regenerate the review package for the new player. Existing packages retain
+  their original interface. The new integration test uses a synthetic 17-second clip.
+
 ## 2.0.0 — 2026-10-04
 
 - Content-hash deduplication retains different recordings with identical names;

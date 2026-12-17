@@ -10,3 +10,5 @@ See CHANGELOG.md for verification and remaining limitations.
 
 Original imported hashes remain in the authored manifest as `original_files`;
 `files` records the current version. No new redistribution license is assigned.
+
+Version 2.1.0 extends the review interface and audit with AI-assisted development.

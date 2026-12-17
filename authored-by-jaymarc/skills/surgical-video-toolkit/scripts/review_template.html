@@ -1,19 +1,134 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Surgical cut review</title>
-<style>body{font:17px/1.5 system-ui;background:#eef3f4;color:#132c36;margin:0}main{max-width:1040px;margin:auto;padding:24px}header{position:sticky;top:0;background:#eef3f4;padding:12px 0;border-bottom:1px solid #bac9ce;z-index:1}h1{margin:0;font-size:28px}button,select,input{font:inherit;padding:8px;border:1px solid #78919c;border-radius:5px}button{background:#075e68;color:white;cursor:pointer}.card{background:white;padding:20px;margin:18px 0;border:1px solid #cad7db;border-radius:10px}.row{display:flex;gap:20px;flex-wrap:wrap}video{width:360px;max-width:100%;background:#111}input{width:110px}label{display:block;margin:10px 0}.remove{border-left:6px solid #a82d20}.protected{color:#075e68;font-weight:bold}small{display:block;color:#49616b}#status{min-height:24px}</style>
-<main><header><h1>Review proposed cuts</h1><p>Every interval starts as <b>Keep</b>. Remove only footage you have reviewed. Low motion and dark frames do not establish clinical irrelevance.</p><button id="download">Download decisions</button> <span id="summary"></span><div id="status" role="status"></div><div id="export" hidden><a id="save" download="decisions.json">Save decisions.json</a><details><summary>Copy JSON if downloads are unavailable</summary><textarea id="json" aria-label="Decisions JSON" readonly rows="8" style="width:100%"></textarea></details></div></header><p>Each video is a short, silent preview near the candidate midpoint, not the full proposed removal. Inspect the full source for long or uncertain intervals. Times below are source seconds.</p><div id="cards"></div></main>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Surgical video · Cut review</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1120px;padding:3vw;background:#eef3f4;color:#17323b;font:16px/1.5 system-ui}
+h1,h2,p{margin:0 0 12px}small,output{color:#44616b;overflow-wrap:anywhere}
+section{display:grid;grid-template-columns:2fr 1fr;gap:22px;background:white;padding:22px;border-radius:14px;margin:18px 0}
+article,aside{min-width:0}video{width:100%;max-height:52vh;background:#101920;border-radius:8px}
+input,button,select,a{padding:9px;border:1px solid #769399;border-radius:6px;background:white;color:inherit;font:inherit;margin:4px 0}
+button,a,select{cursor:pointer}button:disabled{opacity:.45}button.primary,a{color:white;background:#09635e}
+label,aside button,aside select,input,textarea{display:block;width:100%}
+nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#warning,[data-cut=true] #choice{color:#9b361b;font-weight:bold}
+#locks{color:#075e68;font-weight:600}#clock{font-variant-numeric:tabular-nums}
+[hidden]{display:none}@media(max-width:720px){section{grid-template-columns:1fr;padding:14px}}
+</style>
+<main>
+<small>SURGICAL VIDEO TOOLKIT / 2.1</small>
+<h1>Review proposed cuts</h1>
+<p>Unreviewed intervals stay in the edit. Check the full interval before removing it.</p>
+<nav><button id="prev">Previous</button><select id="jump" aria-label="Proposed interval"></select>
+<button id="next">Next</button><button id="pending">Next unreviewed</button></nav>
+<section id="panel">
+<article>
+<video id="player" controls muted playsinline preload="metadata"></video>
+<div id="clock"></div>
+<nav><button id="begin">Go to start</button><button id="finish">Check end</button>
+<select id="speed" aria-label="Playback speed"><option>1</option><option>1.5</option><option>2</option><option>4</option></select> × speed</nav>
+<small>Silent preview with up to two seconds of context on each side. Times refer to the source recording.</small>
+</article>
+<aside>
+<h2 id="reason"></h2><small id="file"></small><p id="bounds"></p><p id="locks"></p>
+<label>Decision<select id="choice"><option value="pending">Unreviewed · keep</option><option value="keep">Keep</option><option value="remove">Remove</option></select></label>
+<label>Start in seconds<input type="number" step="any" id="start"></label>
+<label>End in seconds<input type="number" step="any" id="end"></label>
+<button id="markIn">Use playhead for start</button><button id="markOut">Use playhead for end</button>
+<button id="reset">Reset interval</button>
+</aside></section>
+<p id="warning" role="alert"></p>
+<footer><span id="summary" aria-live="polite"></span><button class="primary" id="exportBtn">Prepare decisions</button>
+<a id="save" hidden download="decisions.json">Save decisions.json</a></footer>
+<details id="fallback" hidden><summary>Copy decisions instead</summary><textarea id="json" readonly rows="8"></textarea></details>
+</main>
 <script>
-const session=/*SESSION*/{};const state=session.candidates.map(c=>({id:c.id,action:'keep',start:c.start,end:c.end}));
-const key='surgical-review-'+session.session_id;
-try{const saved=JSON.parse(localStorage.getItem(key));if(saved&&saved.length===state.length&&saved.every((x,i)=>x.id===state[i].id))state.splice(0,state.length,...saved)}catch(e){}
-function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
-function update(){try{localStorage.setItem(key,JSON.stringify(state))}catch(e){}document.querySelector('#summary').textContent=state.filter(s=>s.action==='remove').length+' of '+state.length+' proposed intervals marked Remove'}
-for(const [i,c] of session.candidates.entries()){
-const card=el('section','','card');card.append(el('h2',c.reason+' · '+c.start.toFixed(2)+'–'+c.end.toFixed(2)+' s'));card.append(el('small',c.file));
-const row=el('div','','row'),video=document.createElement('video');video.controls=true;video.preload='none';video.src='previews/'+c.id+'.mp4';video.poster='previews/'+c.id+'.jpg';row.append(video);
-const controls=el('div','');const label=el('label','Decision '),select=document.createElement('select');for(const action of ['keep','remove']){const opt=el('option',action==='keep'?'Keep':'Remove');opt.value=action;select.append(opt)}select.value=state[i].action;label.append(select);controls.append(label);
-for(const field of ['start','end']){const l=el('label',field==='start'?'Cut starts at ':'Cut ends at '),input=document.createElement('input');input.type='number';input.step='0.01';input.min=c.start;input.max=c.end;input.value=state[i][field];input.addEventListener('input',()=>{state[i][field]=Number(input.value);update()});l.append(input);controls.append(l)}
-const paint=()=>card.classList.toggle('remove',state[i].action==='remove');select.addEventListener('change',()=>{state[i].action=select.value;paint();update()});paint();
-for(const p of session.protected.filter(p=>p.file===c.file&&p.start<c.end&&p.end>c.start))controls.append(el('p','Protected: '+p.start+'–'+p.end+' s stays kept, even if Remove is selected.','protected'));
-controls.append(el('small','Preview starts at '+c.preview_start.toFixed(2)+' s; open the original to review the full interval.'));row.append(controls);card.append(row);document.querySelector('#cards').append(card)}
-update();document.querySelector('#download').onclick=()=>{const invalid=state.some((s,i)=>!Number.isFinite(s.start)||!Number.isFinite(s.end)||s.start<session.candidates[i].start||s.end>session.candidates[i].end||s.end<=s.start);if(invalid){document.querySelector('#status').textContent='Fix invalid cut bounds before downloading.';return}const payload=JSON.stringify({session_id:session.session_id,decisions:state},null,2);document.querySelector('#json').value=payload;document.querySelector('#export').hidden=false;document.querySelector('#status').textContent='Decisions ready. Save the JSON file, then run finalize.';const blob=new Blob([payload],{type:'application/json'});const a=document.querySelector('#save');if(a.href.startsWith('blob:'))URL.revokeObjectURL(a.href);a.href=URL.createObjectURL(blob);};
-</script></html>
+const session=/*SESSION*/{};
+const $=id=>document.getElementById(id), video=$('player'), cuts=session.candidates;
+const key='review-2.1-'+session.session_id;
+let index=0, state=cuts.map(({id,start,end})=>({id,start,end,action:'pending'}));
+function valid(s,c){
+  return s && s.id===c.id && ['pending','keep','remove'].includes(s.action) &&
+    Number.isFinite(s.start) && Number.isFinite(s.end) && c.start<=s.start && s.start<s.end && s.end<=c.end;
+}
+try{
+  const draft=JSON.parse(localStorage.getItem(key));
+  if(Array.isArray(draft)&&draft.length===cuts.length&&draft.every((s,i)=>valid(s,cuts[i]))) state=draft;
+}catch{}
+function update(){
+  const link=$('save');
+  if(link.hasAttribute('href')) URL.revokeObjectURL(link.href);
+  link.removeAttribute('href');
+  link.hidden=$('fallback').hidden=true;
+  $('json').value='';
+  const invalid=state.findIndex((s,i)=>!valid(s,cuts[i]));
+  $('warning').textContent=invalid<0?'':'Check the bounds of interval '+(invalid+1)+'. Stay inside the proposal.';
+  $('exportBtn').disabled=invalid>=0;
+  const pending=state.filter(s=>s.action==='pending').length;
+  $('pending').disabled=!pending;
+  $('summary').textContent=cuts.length?(cuts.length-pending)+' of '+cuts.length+' reviewed · '+state.filter(s=>s.action==='remove').length+' marked for removal':'No proposed cuts. All footage stays kept.';
+  $('panel').dataset.cut=state[index]?.action==='remove';
+  if(invalid<0)try{localStorage.setItem(key,JSON.stringify(state))}catch{}
+}
+function time(){return cuts[index].preview_start+video.currentTime}
+function show(i){
+  index=i;
+  const c=cuts[i],s=state[i];
+  video.pause();
+  video.poster='previews/'+c.id+'.jpg';
+  video.src='previews/'+c.id+'.mp4';
+  $('prev').disabled=i===0;
+  $('next').disabled=i===cuts.length-1;
+  $('jump').value=i;
+  $('reason').textContent=c.reason;
+  $('file').textContent=c.file;
+  $('bounds').textContent=c.start+' – '+c.end+' s';
+  $('locks').textContent=session.protected.filter(p=>p.file===c.file&&p.start<c.end&&p.end>c.start)
+    .map(p=>'Protected '+p.start+' – '+p.end+' s stays kept.').join(' ');
+  $('choice').value=s.action;
+  for(const field of ['start','end']){
+    $(field).min=c.start; $(field).max=c.end; $(field).value=s[field]??'';
+  }
+  update();
+}
+cuts.forEach((c,i)=>$('jump').add(new Option((i+1)+' · '+c.reason+' · '+(c.end-c.start).toFixed(1)+' s',i)));
+$('prev').onclick=()=>show(index-1);
+$('next').onclick=()=>show(index+1);
+$('jump').onchange=e=>show(Number(e.target.value));
+$('pending').onclick=()=>{
+  for(let n=1;n<=cuts.length;n++){
+    const i=(index+n)%cuts.length;
+    if(state[i].action==='pending')return show(i);
+  }
+};
+video.ontimeupdate=()=>{$('clock').textContent='Source '+time().toFixed(2)+' s'};
+video.onloadedmetadata=$('speed').onchange=()=>{video.playbackRate=Number($('speed').value)};
+$('begin').onclick=()=>{video.currentTime=state[index].start-cuts[index].preview_start};
+$('finish').onclick=()=>{video.currentTime=Math.max(0,state[index].end-cuts[index].preview_start-2)};
+$('choice').onchange=e=>{state[index].action=e.target.value;update()};
+for(const field of ['start','end']){
+  $(field).oninput=e=>{state[index][field]=e.target.valueAsNumber;update()};
+  $(field==='start'?'markIn':'markOut').onclick=()=>{
+    const c=cuts[index];
+    $(field).value=state[index][field]=Math.max(c.start,Math.min(c.end,+time().toFixed(4)));
+    update();
+  };
+}
+$('reset').onclick=()=>{
+  for(const field of ['start','end']) $(field).value=state[index][field]=cuts[index][field];
+  update();
+};
+$('exportBtn').onclick=()=>{
+  update();
+  if($('exportBtn').disabled)return;
+  const decisions=state.map(s=>({...s,reviewed:s.action!=='pending',action:s.action==='remove'?'remove':'keep'}));
+  const payload=JSON.stringify({session_id:session.session_id,decisions},null,2);
+  $('json').value=payload;
+  $('save').href=URL.createObjectURL(new Blob([payload],{type:'application/json'}));
+  $('save').hidden=$('fallback').hidden=false;
+};
+if(cuts.length)show(0);
+else{document.querySelector('nav').hidden=$('panel').hidden=true;update()}
+</script>
+</html>

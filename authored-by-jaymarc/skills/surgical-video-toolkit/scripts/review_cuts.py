@@ -116,7 +116,11 @@ def prepare(args):
     validate_protected(protected,durations)
     scores=score_recording(rows,True)
     if not scores:raise ValueError('No frames decoded')
-    reasons=classify(scores,PROFILES[args.profile],False)
+    # A pause in one recording must not extend an idle run in another.
+    from itertools import groupby
+    reasons = []
+    for _, chunk in groupby(scores, key=lambda sample: sample['source_file']):
+        reasons.extend(classify(list(chunk), PROFILES[args.profile], False))
     cs=candidates(scores,reasons,durations)
     session=dict(version=2,manifest=rows,fps=rows[0]['fps'],profile=args.profile,
                  protected=protected,candidates=cs)
@@ -125,14 +129,15 @@ def prepare(args):
     paths={r['file']:r['path'] for r in rows}
     for c in cs:
         mid=(c['start']+c['end'])/2
-        preview_start=max(0,mid-4)
-        preview_duration=min(8,durations[c['file']]-preview_start)
+        preview_start = max(0, c['start'] - 2)
+        preview_end = min(durations[c['file']], c['end'] + 2)
+        preview_duration = preview_end - preview_start
         run(['ffmpeg','-v','error','-n','-ss',str(mid),'-i',paths[c['file']],
              '-frames:v','1','-vf','scale=480:-2',str(media/(c['id']+'.jpg'))])
         run(['ffmpeg','-v','error','-n','-ss',str(preview_start),'-i',paths[c['file']],
              '-t',str(preview_duration),'-an','-vf','scale=640:-2',
              '-c:v','libx264','-preset','veryfast','-crf','26','-pix_fmt','yuv420p',
-             '-movflags','+faststart',str(media/(c['id']+'.mp4'))])
+             '-force_key_frames','expr:gte(t,n_forced*2)','-movflags','+faststart',str(media/(c['id']+'.mp4'))])
         c['preview_start']=preview_start
     # Include preview positions in session identity so the saved payload is reproducible.
     session['session_id']=fingerprint({k:v for k,v in session.items() if k!='session_id'})
@@ -141,12 +146,28 @@ def prepare(args):
         writer=csv.DictWriter(f,fieldnames=list(scores[0]));writer.writeheader();writer.writerows(scores)
     write_keeps([(r['file'],0,float(r['duration_sec'])) for r in rows],out/'KEEP_unreviewed.csv',Fraction(session['fps']))
     template=Path(__file__).with_name('review_template.html').read_text()
-    (out/'review.html').write_text(template.replace('/*SESSION*/{}',json.dumps(session).replace('<','\\u003c')))
+    (out/'review.html').write_text(template.replace('/*SESSION*/{}',json.dumps({k:session[k] for k in ('session_id','protected','candidates')}).replace('<','\\u003c')))
     print(f"Review {len(cs)} candidates in {out/'review.html'}. All footage stays kept until explicitly removed.")
+
+
+def actual_removals(session, kept):
+    by_file = {}
+    for row in kept:
+        by_file.setdefault(row['source_file'], []).append((row['src_in_sec'], row['src_out_sec']))
+    fps = float(Fraction(session['fps']))
+    result = []
+    for source in session['manifest']:
+        end = round(float(source['duration_sec']) * fps) / fps
+        for a, b in subtract(0, end, by_file.get(source['file'], [])):
+            if b - a >= 0.5 / fps:
+                result.append(dict(file=source['file'], start=a, end=b))
+    return result
 
 
 def finalize(args):
     session=json.loads(Path(args.session).read_text()); decisions=json.loads(Path(args.decisions).read_text())
+    if fingerprint({k:v for k,v in session.items() if k!='session_id'}) != session['session_id']:
+        raise ValueError('Review session was modified. Restore the original session file.')
     for row in session['manifest']:
         stat=Path(row['path']).stat()
         if stat.st_size!=row['source_size'] or stat.st_mtime_ns!=row['source_mtime_ns']:
@@ -156,10 +177,11 @@ def finalize(args):
     out=Path(args.outdir);out.mkdir(parents=True,exist_ok=True)
     for name in ['KEEP_reviewed.csv','review_audit.json']:
         if (out/name).exists():raise ValueError('Output exists; choose a new directory')
-    write_keeps(spans,out/'KEEP_reviewed.csv',Fraction(session['fps']))
+    kept = write_keeps(spans,out/'KEEP_reviewed.csv',Fraction(session['fps']))
     audit=dict(session_id=session['session_id'],decisions=decisions['decisions'],
                protected=session['protected'],source_duration=sum(float(r['duration_sec']) for r in session['manifest']),
-               kept_duration=sum(b-a for _,a,b in spans))
+               kept_duration=sum(k['duration_sec'] for k in kept),
+               removed_intervals=actual_removals(session, kept))
     (out/'review_audit.json').write_text(json.dumps(audit,indent=2))
     print(out/'KEEP_reviewed.csv')
 
